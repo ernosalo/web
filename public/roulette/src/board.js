@@ -129,11 +129,19 @@ function createBoardChip(amount) {
   return chip;
 }
 
+// Match rendered spots by unordered pocket set without changing stored keys.
+function boardSpotKey(betType, numbers, straightNumber) {
+  return keyFor(betType, Array.isArray(numbers) ? [...numbers].sort() : numbers, straightNumber);
+}
+
 export function renderBoard(container, wheelType, activeBets, onPlace, readOnly = false) {
   const g = buildBoardSpots(wheelType);
   const betMap = new Map();
   (activeBets || []).forEach(b => {
-    betMap.set(b.key, b);
+    const spotKey = boardSpotKey(b.betType, b.numbers, b.straightNumber);
+    const previous = betMap.get(spotKey);
+    // Display the combined stake when independent bets share a spot.
+    betMap.set(spotKey, previous ? { ...previous, amount: previous.amount + b.amount } : b);
   });
 
   // Calculate covered numbers and coverage %
@@ -414,7 +422,7 @@ export function renderBoard(container, wheelType, activeBets, onPlace, readOnly 
   // Transparent Interactive Hotspots for Splits, Corners, Streets, Sixlines, Trios, Five
   function createLineSpot(betType, numbers, x, y, w, h) {
     const key = keyFor(betType, numbers, null);
-    const bet = betMap.get(key);
+    const bet = betMap.get(boardSpotKey(betType, numbers, null));
 
     const spotEl = document.createElement("div");
     spotEl.className = "board-line-spot";
