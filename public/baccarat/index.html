@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>Baccarat Trainer (WIP)</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <span class="brand">🀄 Baccarat Trainer (WIP)</span>
+    <div class="topbar-actions">
+      <button id="guideToggle" class="icon-btn" aria-label="Open guide">📘</button>
+      <button id="statsToggle" class="icon-btn" aria-label="Open stats">📊</button>
+      <button id="logsToggle" class="icon-btn" aria-label="Open debug logs">🛠</button>
+    </div>
+  </header>
+
+  <main class="table">
+    <section class="hand banker-hand">
+      <h2>Banker <span id="bankerTotal">0</span></h2>
+      <div id="bankerCards" class="cards"></div>
+    </section>
+
+    <section class="hand player-hand">
+      <h2>Player <span id="playerTotal">0</span></h2>
+      <div id="playerCards" class="cards"></div>
+    </section>
+
+    <div id="outcomeBanner" class="outcome-banner hidden"></div>
+
+    <section class="boards" aria-label="Pattern boards">
+      <div class="board-tabs">
+        <button class="board-tab selected" data-board="bead">Bead Road</button>
+        <button class="board-tab" data-board="big">Big Road</button>
+      </div>
+      <div class="board-viewport" id="boardViewport"></div>
+    </section>
+
+    <div id="tipBanner" class="tip-banner"></div>
+
+    <!-- Felt betting layout, modeled on a real mini-baccarat table's layout:
+         a shared TIE arc (with Big/Small satellites) across the top, PLAYER
+         and BANKER as long outlined pill boxes below with PAIR boxes nested
+         at their outer corners, and Perfect Pair between them — outlined,
+         not filled, so the green felt shows through like a real cloth layout. -->
+    <section class="felt-betting" id="feltBetting" aria-label="Betting spots">
+      <div class="tie-row">
+        <button class="bet-spot pill-spot small-spot" data-spot="small">
+          <span class="spot-label">SMALL</span>
+          <span class="spot-pay">PAYS 1.5 TO 1</span>
+          <span class="spot-amt"></span>
+        </button>
+        <button class="bet-spot pill-spot tie-spot" data-spot="tie">
+          <span class="spot-label">TIE</span>
+          <span class="spot-pay">PAYS 8 TO 1</span>
+          <span class="spot-amt"></span>
+        </button>
+        <button class="bet-spot pill-spot big-spot" data-spot="big">
+          <span class="spot-label">BIG</span>
+          <span class="spot-pay">PAYS 0.54 TO 1</span>
+          <span class="spot-amt"></span>
+        </button>
+      </div>
+
+      <button class="bet-spot pill-spot perfect-spot" data-spot="perfectPair">
+        <span class="spot-label">PERFECT PAIR</span>
+        <span class="spot-pay">UP TO 25 TO 1</span>
+        <span class="spot-amt"></span>
+      </button>
+
+      <div class="main-row">
+        <div class="main-col">
+          <button class="bet-spot pair-spot player-pair-spot" data-spot="playerPair">
+            <span class="spot-label">PAIR</span>
+            <span class="spot-pay">11:1</span>
+            <span class="spot-amt"></span>
+          </button>
+          <button class="bet-spot pill-spot main-pill player-pill" data-spot="player">
+            <span class="spot-label">PLAYER</span>
+            <span class="spot-pay">PAYS EVEN MONEY</span>
+            <span class="spot-amt"></span>
+          </button>
+        </div>
+        <div class="main-col">
+          <button class="bet-spot pill-spot main-pill banker-pill" data-spot="banker">
+            <span class="spot-label">BANKER</span>
+            <span class="spot-pay">EVEN MONEY · 5% COMM</span>
+            <span class="spot-amt"></span>
+          </button>
+          <button class="bet-spot pair-spot banker-pair-spot" data-spot="bankerPair">
+            <span class="spot-label">PAIR</span>
+            <span class="spot-pay">11:1</span>
+            <span class="spot-amt"></span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="stats">
+      <div><span id="statRounds">0</span><small>Rounds</small></div>
+      <div><span id="statWins">0</span><small>Wins</small></div>
+      <div><span id="statWinRate">0%</span><small>Win rate</small></div>
+      <div><span id="statStreak">0</span><small>Streak</small></div>
+    </section>
+  </main>
+
+  <footer class="controls">
+    <div class="chip-tray" id="chipTray" aria-label="Chip denominations"></div>
+    <div class="action-row">
+      <button id="undoChip" class="secondary-btn">Undo</button>
+      <button id="clearChips" class="secondary-btn">Clear</button>
+      <button id="dealBtn" class="primary-btn">Deal</button>
+    </div>
+    <div class="action-row">
+      <button id="autoBtn" class="secondary-btn">Auto ▶</button>
+      <select id="autoStrategy" aria-label="Autoplay strategy">
+        <option value="alwaysBanker">Always Banker (flat)</option>
+        <option value="alwaysPlayer">Always Player (flat)</option>
+        <option value="followShoe">Follow the Shoe (flat)</option>
+        <option value="chopChase">Chop Chase (flat)</option>
+        <option value="martingaleBanker">Martingale on Banker</option>
+        <option value="paroliBanker">Paroli on Banker (3-win cap)</option>
+        <option value="fibonacciBanker">Fibonacci on Banker</option>
+      </select>
+    </div>
+    <div class="action-row">
+      <span class="speed-label">Speed: <span id="speedLabel">900ms</span></span>
+      <input id="speedRange" type="range" min="50" max="2000" step="50" value="900" aria-label="Autoplay speed">
+      <button id="turboBtn" class="secondary-btn">⚡ Turbo</button>
+    </div>
+    <div class="bankroll-row">
+      <span>Bankroll: $<span id="bankroll">1000</span></span>
+      <span>On table: $<span id="tableTotal">0</span></span>
+    </div>
+  </footer>
+
+  <aside id="guidePanel" class="side-panel hidden">
+    <div class="panel-header">
+      <span>Guide</span>
+      <div>
+        <button id="closeGuide">✕</button>
+      </div>
+    </div>
+    <div class="panel-content" id="guideContent"></div>
+  </aside>
+
+  <aside id="statsPanel" class="side-panel hidden">
+    <div class="panel-header">
+      <span>Stats</span>
+      <div>
+        <button id="exportStats">Export</button>
+        <button id="importStatsBtn">Import</button>
+        <button id="resetStats">Reset</button>
+        <button id="closeStats">✕</button>
+      </div>
+    </div>
+    <input type="file" id="importStatsFile" accept="application/json" class="hidden">
+    <div class="panel-content">
+      <div class="sim-controls">
+        <span class="sim-title">Run a simulation (adds to overall stats, doesn't touch bankroll)</span>
+        <div class="sim-row">
+          <select id="simStrategy" aria-label="Simulation strategy">
+            <option value="alwaysBanker">Always Banker</option>
+            <option value="alwaysPlayer">Always Player</option>
+            <option value="followShoe">Follow the Shoe</option>
+            <option value="chopChase">Chop Chase</option>
+            <option value="martingaleBanker">Martingale on Banker</option>
+            <option value="paroliBanker">Paroli on Banker</option>
+            <option value="fibonacciBanker">Fibonacci on Banker</option>
+          </select>
+          <select id="simRounds" aria-label="Number of rounds to simulate">
+            <option value="1000">1,000 rounds</option>
+            <option value="10000" selected>10,000 rounds</option>
+            <option value="100000">100,000 rounds</option>
+          </select>
+        </div>
+        <button id="runSimBtn" class="secondary-btn">Run Simulation</button>
+        <p id="simResult" class="sim-result"></p>
+      </div>
+      <div id="statsContent"></div>
+    </div>
+  </aside>
+
+  <aside id="logsPanel" class="side-panel hidden">
+    <div class="panel-header">
+      <span>Debug Logs</span>
+      <div>
+        <button id="clearLogs">Clear</button>
+        <button id="closeLogs">✕</button>
+      </div>
+    </div>
+    <div class="panel-content" id="logsContent"></div>
+  </aside>
+
+  <!-- Load order matters: logger first (so early errors are caught), then
+       engine (game rules), paytable (bet spot definitions/payouts), chips
+       (chip-tray + bet-slate logic), bot (autoplay strategies/staking),
+       boards (bead/big road grid logic), guide (tips/reference content),
+       stats (persistence) + simulate (bulk stats runs, depends on bot+stats),
+       then ui (rendering) and main (wiring/state) last. -->
+  <script src="js/logger.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/paytable.js"></script>
+  <script src="js/chips.js"></script>
+  <script src="js/bot.js"></script>
+  <script src="js/boards.js"></script>
+  <script src="js/guide.js"></script>
+  <script src="js/stats.js"></script>
+  <script src="js/simulate.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

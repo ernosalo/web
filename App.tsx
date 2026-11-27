@@ -77,6 +77,17 @@ const App: React.FC = () => {
               </div>
             } />
 
+            <Route path="/baccarat" element={
+              <div className="pt-24 flex-1 flex flex-col w-full">
+                <iframe
+                  src={`${import.meta.env.BASE_URL}baccarat/index.html`}
+                  title="Baccarat Trainer (WIP)"
+                  className="w-full border-0 flex-1"
+                  style={{ minHeight: 'calc(100dvh - 6rem)' }}
+                />
+              </div>
+            } />
+
             {/* Fallback to Home */}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

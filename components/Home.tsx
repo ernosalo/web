@@ -62,6 +62,11 @@ const Home: React.FC = () => {
           title="Roulette Strategy Backtester" 
           icon="🎰"
         />
+        <ToolCard
+          to="/baccarat"
+          title="Baccarat Trainer (WIP)"
+          icon="🃏"
+        />
       </div>
       
       {/* Decorative center element */}
