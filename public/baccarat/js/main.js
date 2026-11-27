@@ -140,8 +140,8 @@
 
   function updateStats(settledSpots) {
     state.stats.rounds++;
-    const mainWin = settledSpots.some(s => MAIN_BET_KEYS.includes(s.key) && s.result === 'win');
-    const mainLoss = settledSpots.some(s => MAIN_BET_KEYS.includes(s.key) && s.result === 'lose');
+    const net = BaccaratLab.money(settledSpots.reduce((a,s)=>a+s.delta,0));
+    const mainWin = net>0, mainLoss = net<0;
     if (mainWin) {
       state.stats.wins++;
       state.stats.streak = state.stats.streak >= 0 ? state.stats.streak + 1 : 1;
@@ -153,7 +153,8 @@
   function playOneRound() {
     try {
       state.autoPlacedSide = null;
-      if (state.slate.isEmpty()) {
+      if (state.shoe.prepareHand()) state.history = [];
+      if (state.slate.isEmpty() && bot.running) {
         // Autoplay with nothing placed: let the chosen preset place a chip
         // (with its own staking size) so training reps keep flowing.
         const strategy = AutoStrategies[strategySelect.value] || AutoStrategies.alwaysBanker;
@@ -167,21 +168,22 @@
         if (wager > 0) {
           state.slate.place(side, wager);
           state.autoPlacedSide = side;
-          state.progression.lastUnits = units;
+          state.autoPlacedUnits = units;
         }
         UI.renderSlate(state.slate);
       }
 
       const result = playRound(state.shoe);
       const settledSpots = settleSlate(state.slate, result);
-      settledSpots.forEach(s => { state.bankroll += s.delta; });
+      settledSpots.forEach(s => { state.bankroll = BaccaratLab.money(state.bankroll + s.delta); });
 
       if (state.autoPlacedSide) {
         const autoBetResult = settledSpots.find(s => s.key === state.autoPlacedSide);
-        if (autoBetResult) advanceProgression(state.progression, strategySelect.value, autoBetResult.result);
+        if (autoBetResult) { if(autoBetResult.result!=='push') state.progression.lastUnits=state.autoPlacedUnits; advanceProgression(state.progression, strategySelect.value, autoBetResult.result); }
       }
 
       state.history.push(result);
+      document.getElementById("shoeLabel").textContent = `Shoe ${state.shoe.serial} · ${state.shoe.remaining()} cards`;
       updateStats(settledSpots);
       StatsStore.recordRound(result, settledSpots);
 
@@ -218,11 +220,23 @@
       autoBtn.textContent = 'Auto ▶';
     } else {
       state.progression = resetProgression();
+      if(state.bankroll<=0){document.getElementById('recordStatus').textContent='Start a new practice session first.';return;}
       bot.start(parseInt(speedRange.value, 10));
       autoBtn.textContent = 'Auto ⏸';
     }
   });
 
+  document.getElementById('recordLayout').addEventListener('click',()=>{
+    const bets=BET_SPOT_KEYS.filter(k=>state.slate.amountAt(k)>0).map(k=>BaccaratLab.bet(k,state.slate.amountAt(k)));
+    if(!bets.length){document.getElementById('recordStatus').textContent='Place chips before recording.';return;}
+    try {LabUI.record(bets);document.getElementById('recordStatus').textContent='Layout recorded in Edit Strategy.';}catch(e){document.getElementById('recordStatus').textContent=e.message;}
+  });
+  document.getElementById('resetPractice').addEventListener('click',()=>{
+    if(!confirm('Start a fresh $1,000 practice session? Overall training statistics are preserved.'))return;
+    bot.stop();autoBtn.textContent='Auto ▶';state.shoe=new Shoe(8);state.history=[];state.bankroll=1000;state.slate.clear();state.progression=resetProgression();state.stats={rounds:0,wins:0,streak:0};StatsStore.resetSession();
+    UI.renderStats(state.stats);UI.renderBoard(state.activeBoard,[]);UI.renderSlate(state.slate);UI.renderBankroll(state.bankroll,0);document.getElementById('bankerCards').replaceChildren();document.getElementById('playerCards').replaceChildren();document.getElementById('bankerTotal').textContent='0';document.getElementById('playerTotal').textContent='0';document.getElementById('outcomeBanner').classList.add('hidden');document.getElementById('tipBanner').textContent='';document.getElementById('shoeLabel').textContent='Fresh 8-deck shoe';
+  });
+  document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.view!=='practice'&&bot.running){bot.stop();autoBtn.textContent='Auto ▶';}}));
   UI.setBoardTabSelected(state.activeBoard);
   UI.renderBoard(state.activeBoard, state.history);
   UI.renderSlate(state.slate);

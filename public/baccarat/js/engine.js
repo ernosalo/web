@@ -12,13 +12,15 @@ function cardValue(rank) {
 }
 
 class Shoe {
-  constructor(numDecks = 8) {
+  constructor(numDecks = 8, rng = Math.random, quiet = false) {
     this.numDecks = numDecks;
+    this.rng = rng; this.quiet = quiet; this.serial = 0;
     this.cards = [];
     this.build();
   }
 
   build() {
+    this.serial++;
     this.cards = [];
     for (let d = 0; d < this.numDecks; d++) {
       for (const s of SUITS) {
@@ -31,21 +33,22 @@ class Shoe {
     // Standard casino practice: burn a number of cards based on the first card's value.
     const burnCount = cardValue(this.cards[0].rank) || 10;
     this.cards.splice(0, burnCount + 1);
-    ErrorLogger.info(`Shoe built: ${this.numDecks} decks, burned ${burnCount + 1} cards, ${this.cards.length} remaining`);
+    if (!this.quiet) ErrorLogger.info(`Shoe built: ${this.numDecks} decks, burned ${burnCount + 1} cards, ${this.cards.length} remaining`);
   }
 
   shuffle() {
     for (let i = this.cards.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(this.rng() * (i + 1));
       [this.cards[i], this.cards[j]] = [this.cards[j], this.cards[i]];
     }
   }
 
+  prepareHand() {
+    if (this.cards.length < 20) { this.build(); return true; }
+    return false;
+  }
+
   draw() {
-    if (this.cards.length < 20) {
-      ErrorLogger.warn('Shoe running low on cards, reshuffling a fresh shoe');
-      this.build();
-    }
     return this.cards.pop();
   }
 
@@ -74,8 +77,11 @@ const BANKER_RULES = {
  */
 function playRound(shoe) {
   try {
-    const player = [shoe.draw(), shoe.draw()];
-    const banker = [shoe.draw(), shoe.draw()];
+    const newShoe = shoe.prepareHand ? shoe.prepareHand() : false;
+    const player = [shoe.draw()];
+    const banker = [shoe.draw()];
+    player.push(shoe.draw());
+    banker.push(shoe.draw());
     let playerThird = null;
 
     const playerNatural = handTotal(player) >= 8;
@@ -122,7 +128,7 @@ function playRound(shoe) {
       playerPerfectPair: playerPair && player[0].suit === player[1].suit,
       bankerPerfectPair: bankerPair && banker[0].suit === banker[1].suit,
       totalCards: player.length + banker.length,
-      shoeRemaining: shoe.remaining()
+      shoeRemaining: shoe.remaining(), newShoe, shoeNumber: shoe.serial
     };
   } catch (err) {
     ErrorLogger.error('playRound failed', { message: err.message, stack: err.stack });

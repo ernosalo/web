@@ -21,36 +21,18 @@ function buildBeadRoad(history) {
   return columns;
 }
 
-/**
- * Big Road: a new column starts only when the Banker/Player outcome changes;
- * repeats of the same side stack downward in the same column. A Tie doesn't
- * start or break a column — it's marked on whichever cell was most recently
- * placed (with a count, in the rare case of consecutive ties). Note: real
- * casino boards shift overflowing columns sideways ("dragon tail") past 6
- * rows; this version simply lets a column grow taller instead, since getting
- * the tail-shift rule wrong would misgroup streaks.
- */
+/** Six-row road with collision-aware horizontal tails. */
 function buildBigRoad(history) {
-  const columns = [];
-  let currentCol = null;
-  let lastSide = null;
-
-  history.forEach(r => {
-    if (r.outcome === 'tie') {
-      if (currentCol && currentCol.length) {
-        const cell = currentCol[currentCol.length - 1];
-        cell.ties = (cell.ties || 0) + 1;
-      } else {
-        columns.push([{ outcome: 'tie', standalone: true, ties: 1 }]);
-      }
-      return;
-    }
-    if (!currentCol || lastSide !== r.outcome) {
-      currentCol = [];
-      columns.push(currentCol);
-    }
-    currentCol.push({ outcome: r.outcome, ties: 0 });
-    lastSide = r.outcome;
-  });
-  return columns;
+  const grid = []; let col = 0, row = 0, start = -1, last = null, tail = false, pending = 0;
+  const at = (x,y) => grid[x]?.[y];
+  const put = (x,y,v) => { if (!grid[x]) grid[x] = []; grid[x][y] = v; };
+  for (const r of history) {
+    if (r.outcome === 'tie') { if (last) at(col,row).ties++; else pending++; continue; }
+    if (r.outcome !== last) { start++; while(at(start,0)) start++; col=start; row=0; tail=false; }
+    else if (!tail && row < BOARD_ROWS-1 && !at(col,row+1)) row++;
+    else { tail=true; do { col++; } while(at(col,row)); }
+    put(col,row,{outcome:r.outcome,ties:pending}); pending=0; last=r.outcome;
+  }
+  if (!last && pending) put(0,0,{outcome:'tie',standalone:true,ties:pending});
+  return Array.from(grid, c => Array.from({length:BOARD_ROWS},(_,i)=>c?.[i]||null));
 }

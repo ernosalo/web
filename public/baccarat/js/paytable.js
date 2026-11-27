@@ -62,7 +62,7 @@ function settleSlate(slate, result) {
     }
     const outcome = def.evaluate(result);
     let delta = 0;
-    if (outcome.result === 'win') delta = Math.round(wager * outcome.multiplier);
+    if (outcome.result === 'win') delta = Math.round((wager * outcome.multiplier + Number.EPSILON) * 100) / 100;
     else if (outcome.result === 'lose') delta = -wager;
     settled.push({ key, label: def.label, wager, result: outcome.result, delta });
   });
