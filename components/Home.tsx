@@ -57,6 +57,11 @@ const Home: React.FC = () => {
           title="Income/Expenses Tracker" 
           icon="📊"
         />
+        <ToolCard 
+          to="/roulette" 
+          title="Roulette Strategy Backtester" 
+          icon="🎰"
+        />
       </div>
       
       {/* Decorative center element */}
