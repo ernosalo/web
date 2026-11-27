@@ -38,7 +38,8 @@ const Navigation: React.FC<NavigationProps> = ({ theme, toggleTheme }) => {
               { path: '/todo', label: '2Do' },
               { path: '/tycoon', label: 'Tycoon' },
               { path: '/smartspend', label: 'SmartSpend' },
-              { path: '/roulette', label: 'Roulette' }
+              { path: '/roulette', label: 'Roulette' },
+              { path: '/baccarat', label: 'Baccarat (WIP)' }
             ].map((link) => (
               <Link 
                 key={link.path}
