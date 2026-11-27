@@ -33,7 +33,7 @@ function generateTip(history, shoe) {
     if (recent[i] === recent[i - 1]) streak++; else break;
   }
   if (streak >= 3) {
-    return `🐉 ${capitalize(last.outcome)} has won ${streak} in a row — a streak like this is called a "Dragon." History doesn't change next hand's odds, but it's worth noticing.`;
+    return `🐉 ${capitalize(last.outcome)} has won ${streak} in a row — a streak like this is called a "Dragon." A streak alone is not a reliable forecast.`;
   }
   if (recent.length >= 4) {
     const last4 = recent.slice(-4);
@@ -57,15 +57,15 @@ function tallyShoe(shoe) {
 }
 
 const GuideContent = {
-  disclaimer: 'This is a practice trainer — no real money is involved. Baccarat outcomes are independent each hand: no pattern, streak, or count changes the odds of the next card.',
+  disclaimer: 'This is a practice trainer — no real money is involved. A finite shoe changes composition as cards are removed. Streaks alone do not reliably predict the next result; no progression removes the house edge.',
   boards: [
     {
       title: 'The Bead Road',
-      body: 'The strip above the felt is a simplified bead road: one mark per hand, in order — red for Banker, blue for Player, green for Tie. Real casino floors also show a "Big Road" (a grid that groups streaks into columns) and derived boards like Big Eye Boy; those are on the roadmap for a future update.'
+      body: 'The strip above the felt is a simplified bead road: one mark per hand, in order — red for Banker, blue for Player, green for Tie. Real casino floors also show a "Big Road" (a grid that groups streaks into columns) and derived boards like Big Eye Boy; the trainer includes Big Road, but not the derived roads.'
     },
     {
       title: 'Streaks ("Dragons")',
-      body: 'When one side wins several hands in a row, bead-road readers call it a Dragon. Streaks are real to watch for, but each new hand is dealt from the same shoe independent of what came before — a long streak doesn\u2019t make the next hand more or less likely to continue it.'
+      body: 'When one side wins several hands in a row, bead-road readers call it a Dragon. Streaks are real to watch for, but hands are dealt from a finite shoe, and streaks alone are not reliable forecasts.'
     },
     {
       title: 'Choppy Patterns',
@@ -79,11 +79,11 @@ const GuideContent = {
     },
     {
       title: 'Follow the Shoe',
-      body: 'Bet whichever side is currently on a streak, and switch the moment it breaks. Try it against the "Follow Last" autoplay strategy to see how it performs over many hands.'
+      body: 'Bet whichever side is currently on a streak, and switch the moment it breaks. Try it against the "Follow the Shoe" autoplay strategy to see how it performs over many hands.'
     },
     {
       title: 'Chop Chasing',
-      body: 'Bet against the last winner once you notice alternating results. The "Chop Chaser" autoplay strategy plays this exact idea so you can watch it run.'
+      body: 'Opposite Last Winner bets against the most recent non-tie winner; it does not establish an advantage.'
     },
     {
       title: 'Progressive Systems (Martingale, etc.)',

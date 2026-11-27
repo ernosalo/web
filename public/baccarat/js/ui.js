@@ -61,6 +61,7 @@ const UI = (() => {
       const colEl = document.createElement('div');
       colEl.className = 'board-col';
       col.forEach(cell => {
+        if (!cell) { const empty = document.createElement("div"); empty.className="board-cell empty"; colEl.appendChild(empty); return; }
         const cellEl = document.createElement('div');
         cellEl.className = `board-cell ${dotClass(cell.outcome)}` + (cell.standalone ? ' standalone' : '');
         if (boardType === 'big' && !cell.standalone) {
@@ -88,8 +89,8 @@ const UI = (() => {
   }
 
   function renderBankroll(bankroll, tableTotal) {
-    bankrollEl.textContent = bankroll;
-    tableTotalEl.textContent = tableTotal;
+    bankrollEl.textContent = bankroll.toFixed(2);
+    tableTotalEl.textContent = tableTotal.toFixed(2);
   }
 
   // --- Chip tray ---
@@ -116,7 +117,7 @@ const UI = (() => {
       const spotEl = document.querySelector(`.bet-spot[data-spot="${key}"]`);
       if (!spotEl) return;
       const amt = slate.amountAt(key);
-      spotEl.querySelector('.spot-amt').textContent = amt > 0 ? `$${amt}` : '';
+      spotEl.querySelector('.spot-amt').textContent = amt > 0 ? `$${amt.toFixed(2)}` : '';
       spotEl.classList.toggle('has-chips', amt > 0);
 
       let stack = spotEl.querySelector('.chip-stack');

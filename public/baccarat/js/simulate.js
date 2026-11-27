@@ -8,23 +8,25 @@
  */
 function runSimulation(numRounds, strategyKey) {
   const strategy = AutoStrategies[strategyKey] || AutoStrategies.alwaysBanker;
-  const shoe = new Shoe(8);
-  const localHistory = [];
+  const shoe = new Shoe(8, Math.random, true);
+  let localHistory = [];
+  let completed=0;
   const startedAt = (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
   try {
     for (let i = 0; i < numRounds; i++) {
+      if(shoe.prepareHand()) localHistory=[];
       const side = strategy.pickSide(localHistory);
       const slate = new BetSlate();
       slate.place(side, 1); // nominal 1-unit wager — only used to judge win/lose, not real money
       const result = playRound(shoe);
       const settled = settleSlate(slate, result);
       StatsStore.recordRound(result, settled);
-      localHistory.push(result);
+      localHistory.push(result); completed++;
     }
   } catch (err) {
-    ErrorLogger.error('Simulation stopped early', { message: err.message, completedRounds: localHistory.length });
-    return { numRounds: localHistory.length, elapsedMs: 0, errored: true };
+    ErrorLogger.error('Simulation stopped early', { message: err.message, completedRounds: completed });
+    return { numRounds: completed, elapsedMs: 0, errored: true };
   }
 
   const elapsedMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt;

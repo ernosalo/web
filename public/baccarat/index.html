@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
-<title>Baccarat Trainer (WIP)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Baccarat Studio (WIP)</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <header class="topbar">
-    <span class="brand">🀄 Baccarat Trainer (WIP)</span>
+    <div class="brand"><span class="brand-mark">♠</span><span>Baccarat Studio (WIP)<small>TRAINER &amp; STRATEGY LAB</small></span></div>
     <div class="topbar-actions">
       <button id="guideToggle" class="icon-btn" aria-label="Open guide">📘</button>
       <button id="statsToggle" class="icon-btn" aria-label="Open stats">📊</button>
@@ -16,8 +16,10 @@
     </div>
   </header>
 
+  <nav class="workspace-nav" aria-label="Workspace"><button data-view="practice" class="active">Play &amp; Record</button><button data-view="editor">Edit Strategy</button><button data-view="backtest">Backtest Results</button><button data-view="library">Strategy Library</button></nav>
+  <div id="practice" class="workspace-view practice-grid">
   <main class="table">
-    <section class="hand banker-hand">
+    <div class="section-kicker">LIVE PRACTICE <span id="shoeLabel">8-deck shoe</span></div><div class="hands-row"><section class="hand banker-hand">
       <h2>Banker <span id="bankerTotal">0</span></h2>
       <div id="bankerCards" class="cards"></div>
     </section>
@@ -27,6 +29,7 @@
       <div id="playerCards" class="cards"></div>
     </section>
 
+    </div>
     <div id="outcomeBanner" class="outcome-banner hidden"></div>
 
     <section class="boards" aria-label="Pattern boards">
@@ -99,14 +102,14 @@
 
     <section class="stats">
       <div><span id="statRounds">0</span><small>Rounds</small></div>
-      <div><span id="statWins">0</span><small>Wins</small></div>
-      <div><span id="statWinRate">0%</span><small>Win rate</small></div>
+      <div><span id="statWins">0</span><small>Profitable hands</small></div>
+      <div><span id="statWinRate">0%</span><small>Profit rate</small></div>
       <div><span id="statStreak">0</span><small>Streak</small></div>
     </section>
   </main>
 
   <footer class="controls">
-    <div class="chip-tray" id="chipTray" aria-label="Chip denominations"></div>
+    <div class="section-kicker">BETTING CONTROLS</div><div class="chip-tray" id="chipTray" aria-label="Chip denominations"></div>
     <div class="action-row">
       <button id="undoChip" class="secondary-btn">Undo</button>
       <button id="clearChips" class="secondary-btn">Clear</button>
@@ -118,7 +121,7 @@
         <option value="alwaysBanker">Always Banker (flat)</option>
         <option value="alwaysPlayer">Always Player (flat)</option>
         <option value="followShoe">Follow the Shoe (flat)</option>
-        <option value="chopChase">Chop Chase (flat)</option>
+        <option value="chopChase">Opposite Last Winner (flat)</option>
         <option value="martingaleBanker">Martingale on Banker</option>
         <option value="paroliBanker">Paroli on Banker (3-win cap)</option>
         <option value="fibonacciBanker">Fibonacci on Banker</option>
@@ -133,7 +136,12 @@
       <span>Bankroll: $<span id="bankroll">1000</span></span>
       <span>On table: $<span id="tableTotal">0</span></span>
     </div>
-  </footer>
+    <div class="action-row"><button id="recordLayout" class="secondary-btn">Record current bets</button><button id="resetPractice" class="secondary-btn">New practice session</button></div>
+    <p id="recordStatus" class="muted" aria-live="polite">Deal without chips to observe. Auto uses the selected preset.</p>
+  </footer></div>
+  <main id="editor" class="workspace-view lab hidden"></main>
+  <main id="backtest" class="workspace-view lab hidden"></main>
+  <main id="library" class="workspace-view lab hidden"></main>
 
   <aside id="guidePanel" class="side-panel hidden">
     <div class="panel-header">
@@ -158,16 +166,13 @@
     <input type="file" id="importStatsFile" accept="application/json" class="hidden">
     <div class="panel-content">
       <div class="sim-controls">
-        <span class="sim-title">Run a simulation (adds to overall stats, doesn't touch bankroll)</span>
+        <span class="sim-title">Outcome sampling only (flat nominal bets; adds to training statistics). Use Backtest Results for financial progression tests.</span>
         <div class="sim-row">
           <select id="simStrategy" aria-label="Simulation strategy">
             <option value="alwaysBanker">Always Banker</option>
             <option value="alwaysPlayer">Always Player</option>
             <option value="followShoe">Follow the Shoe</option>
-            <option value="chopChase">Chop Chase</option>
-            <option value="martingaleBanker">Martingale on Banker</option>
-            <option value="paroliBanker">Paroli on Banker</option>
-            <option value="fibonacciBanker">Fibonacci on Banker</option>
+            <option value="chopChase">Opposite Last Winner</option>
           </select>
           <select id="simRounds" aria-label="Number of rounds to simulate">
             <option value="1000">1,000 rounds</option>
@@ -209,6 +214,9 @@
   <script src="js/stats.js"></script>
   <script src="js/simulate.js"></script>
   <script src="js/ui.js"></script>
+  <script src="js/phase-rules.js"></script>
+  <script src="js/strategy.js?v=2"></script>
+  <script src="js/lab-ui.js?v=2"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

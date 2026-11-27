@@ -29,20 +29,17 @@ const AutoStrategies = {
   followShoe: {
     label: 'Follow the Shoe (flat)',
     pickSide: (history) => {
-      const last = history[history.length - 1];
-      if (!last || last.outcome === 'tie') return 'banker';
+      const last = history.findLast(r => r.outcome !== 'tie');
+      if (!last) return 'banker';
       return last.outcome;
     },
     nextUnits: () => 1
   },
   chopChase: {
-    label: 'Chop Chase (flat)',
+    label: 'Opposite Last Winner (flat)',
     pickSide: (history) => {
-      if (history.length < 2) return 'banker';
-      const last = history[history.length - 1].outcome;
-      const prev = history[history.length - 2].outcome;
-      if (last === prev && last !== 'tie') return last === 'banker' ? 'player' : 'banker';
-      return last === 'tie' ? 'banker' : last;
+      const last = history.findLast(r => r.outcome !== 'tie');
+      return last?.outcome === 'banker' ? 'player' : 'banker';
     },
     nextUnits: () => 1
   },
@@ -78,7 +75,7 @@ function advanceProgression(progression, strategyKey, roundResultForBet) {
     if (isFib) progression.fibIndex = Math.min(FIB_SEQUENCE.length - 1, progression.fibIndex + 1);
   }
   // 'push' (a Tie under a Player/Banker bet) leaves progression unchanged.
-  progression.lastResult = roundResultForBet;
+  if (roundResultForBet !== 'push') progression.lastResult = roundResultForBet;
 }
 
 /**

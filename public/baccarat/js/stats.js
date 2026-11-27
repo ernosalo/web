@@ -16,11 +16,23 @@ const StatsStore = (() => {
     };
   }
 
+  function validateOverall(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('Invalid stats object');
+    const clean=emptyOverall();
+    for(const k of Object.keys(clean)) {
+      if(!Object.hasOwn(data,k)) continue;
+      if(k==='lastPlayed') {if(data[k]!==null&&(typeof data[k]!=='string'||!Number.isFinite(Date.parse(data[k]))))throw Error('Invalid timestamp');}
+      else if(!Number.isSafeInteger(data[k])||data[k]<0)throw Error('Invalid numeric statistic: '+k);
+      clean[k]=data[k];
+    }
+    if(clean.bankerWins+clean.playerWins+clean.ties!==clean.totalRounds||clean.mainBetsCorrect>clean.mainBetsPlaced||clean.mainBetsPlaced>clean.totalRounds)throw Error('Inconsistent totals');
+    return clean;
+  }
   function load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return emptyOverall();
-      return Object.assign(emptyOverall(), JSON.parse(raw));
+      return validateOverall(JSON.parse(raw));
     } catch (err) {
       ErrorLogger.error('Failed to load stats from localStorage', { message: err.message });
       return emptyOverall();
@@ -104,6 +116,8 @@ const StatsStore = (() => {
     };
   }
 
+  function resetSession() { session = {rounds:0,bankerWins:0,playerWins:0,ties:0,mainBetsPlaced:0,mainBetsCorrect:0}; overall.sessionsPlayed++; persist(); }
+
   function resetOverall() {
     overall = emptyOverall();
     overall.sessionsPlayed = 1;
@@ -116,7 +130,7 @@ const StatsStore = (() => {
 
   function importJSON(text) {
     try {
-      overall = Object.assign(emptyOverall(), JSON.parse(text));
+      overall = validateOverall(JSON.parse(text));
       persist();
       return true;
     } catch (err) {
@@ -125,5 +139,5 @@ const StatsStore = (() => {
     }
   }
 
-  return { recordRound, summary, resetOverall, exportJSON, importJSON, storageStatus };
+  return { recordRound, summary, resetSession, resetOverall, exportJSON, importJSON, storageStatus };
 })();
