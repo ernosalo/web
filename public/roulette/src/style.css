@@ -1533,3 +1533,13 @@ button {
 }
 
 
+
+/* Phase-aware rule editor */
+.phase-editor { margin-bottom: 12px; }
+.phase-summary { font-size: 11px; color: var(--felt-muted); margin: 5px 0 10px; }
+.phase-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; font-size: 11px; }
+.phase-control label, .phase-transition label { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.phase-control .small-select, .phase-transition .small-select { width: auto; max-width: 170px; }
+.phase-transition { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; border-top: 1px solid var(--felt-border); padding-top: 6px; font-size: 11px; }
+.phase-transition > span { width: 66px; font-weight: 700; color: var(--felt-gold); }
+.phase-transition input { width: 70px; }

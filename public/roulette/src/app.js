@@ -1,3 +1,4 @@
+import { defaultPhaseRules, PHASE_OUTCOMES, initialPhaseTableLimits } from "./phase-rules.js";
 // ==========================================================================
 // Roulette Strategy Backtester - Main Vanilla JS Application
 // ==========================================================================
@@ -102,6 +103,7 @@ export const STAT_INFO_DEFINITIONS = {
   "% Profitable": "The percentage of simulated sessions that ended with more money than the initial starting bankroll.",
   "% Break-even": "The percentage of sessions that ended with an exact break-even bankroll (equal to starting capital).",
   "% Busted": "The percentage of sessions where your bankroll dropped to $0 or below the minimum required bet to continue playing.",
+  "% Hit table limit": "Sessions stopped before placing a phase-based wager because an exact required bet exceeded the maximum or was below the minimum. No wager was placed on that spin.",
   "% Hit stop-loss": "The percentage of sessions that reached or breached your designated loss limit and automatically stopped.",
   "% Hit take-profit": "The percentage of sessions that reached your profit target goal and locked in gains.",
   "% Ran full length": "The percentage of sessions that survived all planned spins without hitting stop-loss, take-profit, or busting.",
@@ -158,7 +160,7 @@ function getStrategyPreviewStats(strategy) {
   const cacheKey = JSON.stringify({
     name: strategy.name || "custom",
     wheelType: strategy.wheelType || "european",
-    spins: (strategy.recordedSpins || []).map(s => s.bets.map(b => [b.betType, b.amount, b.onWin, b.onLoss, b.linkedRules]))
+    spins: strategy.recordedSpins
   });
   if (previewStatsCache.has(cacheKey)) {
     return previewStatsCache.get(cacheKey);
@@ -166,7 +168,7 @@ function getStrategyPreviewStats(strategy) {
   try {
     const config = buildEngineConfig(strategy.recordedSpins, {
       startingBankroll: 1000,
-      minBet: 5,
+      minBet: strategy.recordedSpins.some(s => s.phaseRules) ? 1 : 5,
       maxBet: 500,
       stopLossOn: true,
       stopLoss: 200,
@@ -582,6 +584,12 @@ function handlePlaceBet(spotDescriptor) {
 
 function handleLiveSpin() {
   if (state.activeBets.length === 0 || state.spinning) return;
+  if (state.recordedSpins.some(s => s.phaseRules)) {
+    if (!window.confirm("Recording a new spin will replace the active phase strategy. Save it to the library first if needed. Continue?")) return;
+    state.recordedSpins = [];
+    state.previewResult = null;
+    state.results = null;
+  }
 
   const result = spinWheel(state.wheelType);
   const order = wheelOrder(state.wheelType);
@@ -743,6 +751,8 @@ function renderEditView(container) {
     stratPanel.appendChild(emptyBox);
   }
 
+  const phaseSpin = state.recordedSpins.length === 1 ? state.recordedSpins[0] : null;
+  if (phaseSpin) stratPanel.appendChild(renderPhaseEditor(phaseSpin));
   // Spin cards
   state.recordedSpins.forEach((s, idx) => {
     const spinCard = document.createElement("div");
@@ -803,7 +813,13 @@ function renderEditView(container) {
 
       const amtInput = betHead.querySelector("input");
       amtInput.onchange = (e) => {
-        b.amount = Number(e.target.value) || 0;
+        const amount = Number(e.target.value);
+        if (s.phaseRules && (!Number.isFinite(amount) || amount <= 0)) { e.target.value = b.amount; return; }
+        b.amount = amount || 0;
+        clearTimeout(previewTimer);
+        state.previewPlaying = false;
+        state.previewResult = null;
+        state.results = null;
       };
 
       const removeBetBtn = betHead.querySelector("button");
@@ -812,10 +828,19 @@ function renderEditView(container) {
         if (s.bets.length === 0) {
           state.recordedSpins = state.recordedSpins.filter(x => x.id !== s.id);
         }
-        renderApp();
+        if (s.phaseRules) phaseChanged(); else renderApp();
       };
       betEl.appendChild(betHead);
 
+      if (s.phaseRules) {
+        const groupRow = document.createElement("label");
+        groupRow.className = "phase-control";
+        groupRow.append("Bet group: ");
+        groupRow.appendChild(phaseSelect(s.phaseRules.groups, b.phaseGroup, value => { b.phaseGroup = value; phaseChanged(); }));
+        betEl.appendChild(groupRow);
+        spinCard.appendChild(betEl);
+        return;
+      }
       // On Win & On Loss editors
       const rulesRow = document.createElement("div");
       rulesRow.style.display = "flex";
@@ -989,9 +1014,10 @@ function renderEditView(container) {
     addBetBtn.onclick = () => {
       s.bets.push({
         betType: "red", straightNumber: null, numbers: null, amount: 10,
-        key: `red-extra-${Date.now()}`, uid: nextId(), ...newBetDefaults()
+        key: `red-extra-${Date.now()}`, uid: nextId(), ...newBetDefaults(),
+        ...(s.phaseRules ? { phaseGroup: s.phaseRules.groups[0] } : {})
       });
-      renderApp();
+      if (s.phaseRules) phaseChanged(); else renderApp();
     };
     spinCard.appendChild(addBetBtn);
 
@@ -1016,7 +1042,7 @@ function renderEditView(container) {
     });
     renderApp();
   };
-  stratPanel.appendChild(addSpinBtn);
+  if (!phaseSpin?.phaseRules) stratPanel.appendChild(addSpinBtn);
   wrap.appendChild(stratPanel);
 
   // Preview This Strategy Section
@@ -1026,6 +1052,118 @@ function renderEditView(container) {
   renderBacktestSettings(wrap);
 
   container.appendChild(wrap);
+}
+
+// Phase mode editor: transitions use whole-spin net results, not individual bet wins.
+function escapePhaseHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[c]));
+}
+function phaseChanged() {
+  clearTimeout(previewTimer);
+  state.previewResult = null;
+  state.previewPlaying = false;
+  state.results = null;
+  renderApp();
+}
+function phaseSelect(options, selected, onChange) {
+  const sel = document.createElement("select");
+  sel.className = "small-select";
+  options.forEach(value => {
+    const opt = document.createElement("option");
+    opt.value = value; opt.textContent = value;
+    opt.selected = value === selected;
+    sel.appendChild(opt);
+  });
+  sel.onchange = e => onChange(e.target.value);
+  return sel;
+}
+function phaseButton(label, onClick) {
+  const btn = document.createElement("button");
+  btn.className = "btn-secondary";
+  btn.textContent = label;
+  btn.onclick = onClick;
+  return btn;
+}
+function renderPhaseEditor(spin) {
+  const panel = document.createElement("div");
+  panel.className = "sub-card phase-editor";
+  const title = document.createElement("div");
+  title.className = "panel-title";
+  title.textContent = "Phase-Based Strategy Mode";
+  panel.appendChild(title);
+  const desc = document.createElement("p");
+  desc.className = "phase-summary";
+  desc.textContent = "One repeating layout. Classify the entire spin as profit, break-even or loss; then apply a group action and choose the next phase. Phase mode replaces individual win/loss and linked rules. Exact stakes are required: incompatible table limits stop the simulation.";
+  panel.appendChild(desc);
+  if (!spin.phaseRules) {
+    panel.appendChild(phaseButton("Enable phase mode", () => {
+      if (spin.bets.some(b => !Number.isFinite(Number(b.amount)) || Number(b.amount) <= 0)) { alert("All base bets must be positive."); return; }
+      spin.phaseRules = defaultPhaseRules();
+      spin.bets.forEach(b => { b.phaseGroup = "A"; });
+      phaseChanged();
+    }));
+    return panel;
+  }
+  const rules = spin.phaseRules;
+  const ids = rules.phases.map(p => p.id);
+  const controls = document.createElement("div");
+  controls.className = "phase-control";
+  const initial = document.createElement("label");
+  initial.append("Starting phase: ", phaseSelect(ids, rules.initial, value => { rules.initial = value; phaseChanged(); }));
+  controls.append(initial, phaseButton("Disable phase mode", () => {
+    if (!confirm("Disable phase rules and return to the existing individual bet rules?")) return;
+    delete spin.phaseRules; phaseChanged();
+  }));
+  panel.appendChild(controls);
+  const groupLine = document.createElement("div");
+  groupLine.className = "phase-control";
+  groupLine.append(`Groups: ${rules.groups.join(", ")} · Assign each bet below. `, phaseButton("+ Group", () => {
+    const id = prompt("Unique group ID (letters, numbers, underscores, hyphens; starts with a letter):");
+    if (!id) return;
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(id) || rules.groups.includes(id)) { alert("Invalid or duplicate group ID."); return; }
+    rules.groups.push(id); phaseChanged();
+  }));
+  panel.appendChild(groupLine);
+  for (const phase of rules.phases) {
+    const card = document.createElement("div"); card.className = "inner-bet-card phase-state-card";
+    const head = document.createElement("div"); head.className = "phase-control";
+    const name = document.createElement("strong"); name.textContent = phase.id;
+    head.append(name);
+    if (phase.id !== rules.initial && !rules.phases.some(p => p !== phase && PHASE_OUTCOMES.some(o => p.transitions[o].next === phase.id))) {
+      head.appendChild(phaseButton("Remove phase", () => { rules.phases = rules.phases.filter(p => p !== phase); phaseChanged(); }));
+    }
+    card.appendChild(head);
+    for (const outcome of PHASE_OUTCOMES) {
+      const t = phase.transitions[outcome];
+      const row = document.createElement("div"); row.className = "phase-transition";
+      const outcomeLabel = document.createElement("span"); outcomeLabel.textContent = outcome === "breakEven" ? "Break-even" : outcome === "profit" ? "Profit" : "Loss";
+      const nextLabel = document.createElement("label"); nextLabel.append("Next phase: ", phaseSelect(ids, t.next, value => { t.next = value; phaseChanged(); }));
+      const actLabel = document.createElement("label"); actLabel.append("Action: ", phaseSelect(["keep", "reset", "multiply"], t.action, value => {
+        t.action = value;
+        if (value === "multiply") { t.group = rules.groups[0]; t.multiplier = 2; }
+        else { delete t.group; delete t.multiplier; }
+        phaseChanged();
+      }));
+      row.append(outcomeLabel, nextLabel, actLabel);
+      if (t.action === "multiply") {
+        const groupLabel = document.createElement("label"); groupLabel.append("Group: ", phaseSelect(rules.groups, t.group, value => { t.group = value; phaseChanged(); }));
+        const mult = document.createElement("input"); mult.type = "number"; mult.min = "0.000001"; mult.step = "any"; mult.value = t.multiplier; mult.className = "small-input";
+        mult.onchange = () => { const n = Number(mult.value); if (!Number.isFinite(n) || n <= 0) { mult.value = t.multiplier; return; } t.multiplier = n; phaseChanged(); };
+        const multLabel = document.createElement("label"); multLabel.append("Factor: ", mult);
+        row.append(groupLabel, multLabel);
+      }
+      card.appendChild(row);
+    }
+    panel.appendChild(card);
+  }
+  panel.appendChild(phaseButton("+ Add phase", () => {
+    const id = prompt("Unique phase ID:");
+    if (!id) return;
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(id) || ids.includes(id)) { alert("Invalid or duplicate phase ID."); return; }
+    rules.phases.push({ id, transitions: Object.fromEntries(PHASE_OUTCOMES.map(o => [o, { next: id, action: "keep" }])) });
+    phaseChanged();
+  }));
+  return panel;
 }
 
 function createAdjustmentEditor(adj, onChange) {
@@ -1192,6 +1330,7 @@ function renderPreviewSection(wrap) {
     const config = buildEngineConfig(state.recordedSpins, {
       wheelType: state.previewWheelType,
       startingBankroll: Number(state.startingBankroll),
+      minBet: Number(state.tableMinBet) || 1,
       maxBet: Number(state.maxBet),
       stopLossOn: state.stopLossOn,
       stopLoss: Number(state.stopLoss),
@@ -1199,6 +1338,7 @@ function renderPreviewSection(wrap) {
       takeProfit: Number(state.takeProfit),
       maxSpins: Math.max(Number(state.previewLen) || 20, 1)
     });
+    clearTimeout(previewTimer);
     state.previewResult = runEngine(config, true);
     state.previewStepIndex = 0;
     state.previewPlaying = false;
@@ -1209,6 +1349,33 @@ function renderPreviewSection(wrap) {
   };
 
   panel.appendChild(ctrlRow);
+
+  const minBet = Number(state.tableMinBet) || 1;
+  const maxBet = Number(state.maxBet);
+  const limits = initialPhaseTableLimits(state.recordedSpins, minBet, maxBet);
+  if (limits) {
+    const limitInfo = document.createElement("div");
+    limitInfo.style.cssText = "font-size:12px;color:#9fc2ae;margin:0 0 10px;line-height:1.5;";
+    limitInfo.textContent = `Shared preview/backtest limits: $${minBet}–$${maxBet} per bet. Initial layout requires wagers of $${limits.requiredMin}–$${limits.requiredMax}.`;
+    if (limits.incompatible) {
+      const warning = document.createElement("div");
+      warning.style.color = "#fbbf24";
+      warning.textContent = "These limits reject the initial phase layout. Adjust the testing settings below or apply compatible limits here. Later phases can still reach a table limit.";
+      limitInfo.appendChild(warning);
+      const fix = document.createElement("button");
+      fix.type = "button";
+      fix.className = "btn-secondary";
+      fix.style.marginTop = "6px";
+      fix.textContent = `Use compatible limits ($${limits.suggestedMin}–$${limits.suggestedMax})`;
+      fix.onclick = () => {
+        state.tableMinBet = limits.suggestedMin;
+        state.maxBet = limits.suggestedMax;
+        phaseChanged();
+      };
+      limitInfo.appendChild(fix);
+    }
+    panel.appendChild(limitInfo);
+  }
 
   if (state.previewResult) {
     // Estimated Final Bankroll feature card
@@ -1221,7 +1388,8 @@ function renderPreviewSection(wrap) {
     const statusReason = state.previewResult.stoppedReason === "completed" ? "Completed Planned Spins"
       : state.previewResult.stoppedReason === "takeProfit" ? "🎯 Hit Take-Profit Target"
       : state.previewResult.stoppedReason === "stopLoss" ? "🛑 Hit Stop-Loss Limit"
-      : "💥 Bankroll Depleted (Busted)";
+      : state.previewResult.stoppedReason === "tableLimit" ? "Required wager outside table limits"
+      : "💥 Bankroll insufficient for next wager (Busted)";
 
     const estCard = document.createElement("div");
     estCard.className = "preview-est-card";
@@ -1255,7 +1423,7 @@ function renderPreviewSection(wrap) {
       const err = document.createElement("div");
       err.style.fontSize = "12px";
       err.style.color = "#b3432b";
-      err.innerText = "Not enough bankroll to place the first spin's bets — lower stakes or raise bankroll.";
+      err.innerText = state.previewResult.stoppedReason === "tableLimit" ? "The initial phase layout was rejected by the table limits in effect when this preview ran. Check the limits above and run the example again." : "Not enough bankroll to place the first spin's bets — lower stakes or raise bankroll.";
       panel.appendChild(err);
     }
   }
@@ -1290,6 +1458,12 @@ function renderPreviewPlayer(container) {
     </div>
   `;
   playerWrap.appendChild(statusRow);
+  if (step.phaseBefore != null) {
+    const phaseLine = document.createElement("div");
+    phaseLine.className = "phase-summary";
+    phaseLine.textContent = state.previewSpinning ? `Phase: ${step.phaseBefore} · Stake $${step.totalStake}` : `Phase: ${step.phaseBefore} → ${step.phaseAfter} · ${step.outcome} · Stake $${step.totalStake}`;
+    playerWrap.appendChild(phaseLine);
+  }
 
   // Animated Wheel
   const wheelObj = createWheelElement(
@@ -1315,8 +1489,13 @@ function renderPreviewPlayer(container) {
     : `Result: ${step.result} — ${step.netChange >= 0 ? "+" : ""}${step.netChange}`;
   playerWrap.appendChild(resultText);
 
-  // Board
+  // Display the actual wagers on this spin, not the next phase's stakes.
+  const boardLabel = document.createElement("div");
+  boardLabel.className = "phase-summary";
+  boardLabel.textContent = `Spin ${step.spinNumber} wagers · Total stake $${step.bets.reduce((sum, b) => sum + b.amount, 0).toLocaleString("en-US", { maximumFractionDigits: 8 })}`;
+  playerWrap.appendChild(boardLabel);
   const boardHost = document.createElement("div");
+  boardHost.className = "preview-board";
   renderBoard(boardHost, state.previewWheelType, step.bets, null, true);
   playerWrap.appendChild(boardHost);
 
@@ -2537,6 +2716,7 @@ function renderMultiResultsView(container, res) {
       { label: "Avg ROI (%)", fn: s => `${s.data.roiPct >= 0 ? "+" : ""}${s.data.roiPct.toFixed(1)}%`, best: Math.max(...strats.map(s => s.data.roiPct)) },
       { label: "Win Rate (% Profitable)", fn: s => `${((s.data.profitable / s.data.total) * 100).toFixed(1)}%`, best: Math.max(...strats.map(s => (s.data.profitable / s.data.total) * 100)) },
       { label: "Bust Rate (%)", fn: s => `${((s.data.busted / s.data.total) * 100).toFixed(1)}%`, best: Math.min(...strats.map(s => (s.data.busted / s.data.total) * 100)) },
+      { label: "Table Limit Hit (%)", fn: s => `${((s.data.hitTableLimit / s.data.total) * 100).toFixed(1)}%` },
       { label: "Stop-Loss Hit (%)", fn: s => `${((s.data.hitStopLoss / s.data.total) * 100).toFixed(1)}%` },
       { label: "Take-Profit Hit (%)", fn: s => `${((s.data.tookProfit / s.data.total) * 100).toFixed(1)}%`, best: Math.max(...strats.map(s => (s.data.tookProfit / s.data.total) * 100)) },
       { label: "Avg Max Drawdown", fn: s => `$${s.data.avgMaxDrawdown.toFixed(0)}`, best: Math.min(...strats.map(s => s.data.avgMaxDrawdown)) },
@@ -2694,6 +2874,7 @@ function renderSingleResults(container, r, wheelType, startingBankroll) {
   g3.appendChild(createStatCard("% Profitable", `${((r.profitable / r.total) * 100).toFixed(1)}%`));
   g3.appendChild(createStatCard("% Break-even", `${((r.breakEvenCount / r.total) * 100).toFixed(1)}%`));
   g3.appendChild(createStatCard("% Busted", `${((r.busted / r.total) * 100).toFixed(1)}%`, "#b3432b"));
+  g3.appendChild(createStatCard("% Hit table limit", `${((r.hitTableLimit / r.total) * 100).toFixed(1)}%`, "#b3432b"));
   g3.appendChild(createStatCard("% Hit stop-loss", `${((r.hitStopLoss / r.total) * 100).toFixed(1)}%`, "#b3432b"));
   g3.appendChild(createStatCard("% Hit take-profit", `${((r.tookProfit / r.total) * 100).toFixed(1)}%`, "#d4af37"));
   g3.appendChild(createStatCard("% Ran full length", `${((r.completedFull / r.total) * 100).toFixed(1)}%`));
@@ -2761,6 +2942,7 @@ function renderComparisonTable(container, european, american, startingBankroll) 
     ["ROI (avg)", v => `${v.roiPct >= 0 ? "+" : ""}${v.roiPct.toFixed(1)}%`],
     ["% Profitable", v => `${((v.profitable / v.total) * 100).toFixed(1)}%`],
     ["% Busted", v => `${((v.busted / v.total) * 100).toFixed(1)}%`],
+    ["% Hit table limit", v => `${((v.hitTableLimit / v.total) * 100).toFixed(1)}%`],
     ["Avg max drawdown", v => `$${v.avgMaxDrawdown.toFixed(0)}`],
     ["Std deviation", v => `$${v.stdDev.toFixed(0)}`],
   ];
@@ -3221,7 +3403,7 @@ async function renderLibraryView(container) {
   saveForm.style.flexWrap = "wrap";
 
   saveForm.innerHTML = `
-    <input type="text" class="save-name-input" placeholder="Name this strategy" value="${state.saveName}" style="flex:1;min-width:120px;" />
+    <input type="text" class="save-name-input" placeholder="Name this strategy" value="${escapePhaseHtml(state.saveName)}" style="flex:1;min-width:120px;" />
     <button class="btn-primary save-btn" ${state.recordedSpins.length === 0 ? "disabled" : ""}>💾 Save Current</button>
   `;
 
@@ -3255,11 +3437,11 @@ async function renderLibraryView(container) {
     ${state.exportText ? `
       <div style="margin-bottom:8px;">
         <div style="font-size:10px;color:#9fc2ae;margin-bottom:2px;">Copy this text to save or share it:</div>
-        <textarea readonly class="export-textarea" style="height:100px;font-size:10px;resize:vertical;">${state.exportText}</textarea>
+        <textarea readonly class="export-textarea" style="height:100px;font-size:10px;resize:vertical;">${escapePhaseHtml(state.exportText)}</textarea>
       </div>
     ` : ""}
     <div style="font-size:10px;color:#9fc2ae;margin-bottom:2px;">Paste strategy JSON to import:</div>
-    <textarea class="import-textarea" style="height:80px;font-size:10px;resize:vertical;" placeholder='{"name":"...","wheelType":"european","recordedSpins":[...]}'>${state.importText}</textarea>
+    <textarea class="import-textarea" style="height:80px;font-size:10px;resize:vertical;" placeholder='{"name":"...","wheelType":"european","recordedSpins":[...]}'>${escapePhaseHtml(state.importText)}</textarea>
     <button class="btn-primary import-btn" style="margin-top:6px;">Import</button>
   `;
 
@@ -3289,7 +3471,7 @@ async function renderLibraryView(container) {
       state.importText = "";
       state.libraryMsg = `Imported "${strat.name || "strategy"}".`;
     } catch (e) {
-      state.libraryMsg = "That doesn't look like valid strategy JSON.";
+      state.libraryMsg = e.message.startsWith("Phase rules:") ? e.message : "That doesn't look like valid strategy JSON.";
       renderApp();
     }
   };
@@ -3320,8 +3502,12 @@ async function renderLibraryView(container) {
 }
 
 function loadStrategyObject(strat) {
-  state.recordedSpins = instantiateStrategy(strat, nextId);
+  const newSpins = instantiateStrategy(strat, nextId);
+  clearTimeout(previewTimer);
+  state.previewPlaying = false;
+  state.recordedSpins = newSpins;
   state.wheelType = strat.wheelType || "european";
+  if (strat.name) state.saveName = String(strat.name);
   state.activeBets = [];
   state.results = null;
   state.previewResult = null;

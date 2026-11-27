@@ -1,3 +1,4 @@
+import { validatePhaseRules, applyPhaseTransition, phaseOutcome } from "./phase-rules.js";
 // ==========================================================================
 // Roulette Math, Engine, Formulas & Monte Carlo Simulator
 // ==========================================================================
@@ -205,8 +206,12 @@ export function computeAdjustedAmount(adj, currentAmt, originalAmt, bankrollNow,
 }
 
 // ---------- Replay Engine ----------
-export function runEngine(config, verbose) {
+export function runEngine(config, verbose, spinSequence = null) {
   const spinsDef = config.spins;
+  const phaseRules = validatePhaseRules(spinsDef);
+  const phaseMap = phaseRules ? new Map(phaseRules.phases.map(p => [p.id, p])) : null;
+  let phase = phaseRules?.initial;
+  let totalWins = 0, totalLosses = 0;
   let bankroll = config.startingBankroll;
   const fixedUnit = config.startingBankroll * 0.01;
   const minBet = config.minBet || 1;
@@ -220,25 +225,30 @@ export function runEngine(config, verbose) {
   const baseAmountByUid = {};
 
   spinsDef.forEach(s => s.bets.forEach(b => {
-    currentAmount[b.slotId] = Math.max(minBet, b.baseAmount);
-    originalAmount[b.slotId] = Math.max(minBet, b.baseAmount);
+    currentAmount[b.slotId] = phaseRules ? b.baseAmount : Math.max(minBet, b.baseAmount);
+    originalAmount[b.slotId] = currentAmount[b.slotId];
     active[b.slotId] = true;
     baseAmountByUid[b.uid] = Math.max(minBet, b.baseAmount);
   }));
 
-  for (let i = 0; i < config.maxSpins; i++) {
+  for (let i = 0; i < Math.min(config.maxSpins, spinSequence?.length ?? Infinity); i++) {
     const spinPlan = spinsDef[idx % spinsDef.length];
+    // Phase strategies require the exact layout: never silently clamp stakes.
+    if (phaseRules && spinPlan.bets.some(b => !Number.isFinite(currentAmount[b.slotId]) || currentAmount[b.slotId] < minBet || currentAmount[b.slotId] > config.maxBet)) {
+      stoppedReason = "tableLimit"; break;
+    }
     const betsToPlace = spinPlan.bets
       .filter(b => active[b.slotId])
-      .map(b => ({ ...b, amount: Math.min(Math.max(currentAmount[b.slotId], minBet), config.maxBet) }));
+      .map(b => ({ ...b, amount: phaseRules ? currentAmount[b.slotId] : Math.min(Math.max(currentAmount[b.slotId], minBet), config.maxBet) }));
     const totalStake = betsToPlace.reduce((s, b) => s + b.amount, 0);
     if (totalStake > bankroll) { stoppedReason = "busted"; break; }
 
-    const result = spinWheel(config.wheelType);
+    const result = spinSequence ? spinSequence[i] : spinWheel(config.wheelType);
     let netChange = 0;
     const betLogs = [];
     betsToPlace.forEach(b => {
       const isWin = checkWin(result, b.betType, b.straightNumber, b.numbers);
+      if (isWin) totalWins++; else totalLosses++;
       lastOutcome[b.uid] = isWin;
       const contribution = isWin ? b.amount * getPayout(b.betType) : -b.amount;
       lastNet[b.uid] = contribution;
@@ -250,7 +260,10 @@ export function runEngine(config, verbose) {
     });
 
     const bankrollAfter = bankroll + netChange;
-    betsToPlace.forEach(b => {
+    const phaseBefore = phase;
+    if (phaseRules) {
+      phase = applyPhaseTransition(phaseMap, phase, netChange, spinPlan.bets, currentAmount, originalAmount);
+    } else betsToPlace.forEach(b => {
       if (!active[b.slotId]) return;
       let matchedAdj = null;
       for (const rule of (b.linkedRules || [])) {
@@ -279,13 +292,14 @@ export function runEngine(config, verbose) {
     spinsPlayed++; history.push(bankroll); idx++;
     peakBankroll = Math.max(peakBankroll, bankroll);
     maxDrawdown = Math.max(maxDrawdown, peakBankroll - bankroll);
-    if (verbose) log.push({ spinNumber: i + 1, bets: betLogs, result, netChange, bankrollAfter: bankroll });
+    if (verbose) log.push({ spinNumber: i + 1, bets: betLogs, result, netChange, bankrollAfter: bankroll,
+      ...(phaseRules ? { phaseBefore, phaseAfter: phase, outcome: phaseOutcome(netChange), totalStake } : {}) });
 
     if (bankroll <= 0) { stoppedReason = "busted"; break; }
     if (config.stopLossOn && bankroll <= config.stopLoss) { stoppedReason = "stopLoss"; break; }
     if (config.takeProfitOn && bankroll >= config.takeProfit) { stoppedReason = "takeProfit"; break; }
   }
-  return { history, finalBankroll: bankroll, stoppedReason, spinsPlayed, log, maxDrawdown };
+  return { history, finalBankroll: bankroll, stoppedReason, spinsPlayed, log, maxDrawdown, totalWins, totalLosses, ...(phaseRules ? { finalPhase: phase } : {}) };
 }
 
 // ---------- Monte Carlo Simulator ----------
@@ -338,6 +352,7 @@ export function runMonteCarlo(config) {
   const stdDev = Math.sqrt(variance);
   const busted = runs.filter(r => r.stoppedReason === "busted").length;
   const tookProfit = runs.filter(r => r.stoppedReason === "takeProfit").length;
+  const hitTableLimit = runs.filter(r => r.stoppedReason === "tableLimit").length;
   const hitStopLoss = runs.filter(r => r.stoppedReason === "stopLoss").length;
   const completedFull = runs.filter(r => r.stoppedReason === "completed").length;
   const profitable = runs.filter(r => r.finalBankroll > config.startingBankroll).length;
@@ -380,7 +395,7 @@ export function runMonteCarlo(config) {
   });
 
   return {
-    avg, median, min, max, busted, tookProfit, hitStopLoss, completedFull, profitable, breakEvenCount,
+    avg, median, min, max, busted, tookProfit, hitStopLoss, hitTableLimit, completedFull, profitable, breakEvenCount,
     avgSpins, total: runs.length, chartData, bins, sampleCount: sampleTrajectories.length,
     stdDev, p10: pct(0.1), p25: pct(0.25), p75: pct(0.75), p90: pct(0.9),
     avgMaxDrawdown, worstDrawdown, roiPct,
@@ -424,14 +439,14 @@ export function computeStrategyScore(data, startingBankroll = 1000, maxSpins = 1
 
   const roiPct = Number(data.roiPct) || 0;
   const winRate = (Number(data.profitable) || 0) / data.total;
-  const bustRate = (Number(data.busted) || 0) / data.total;
+  const bustRate = ((Number(data.busted) || 0) + (Number(data.hitTableLimit) || 0)) / data.total;
   const avgDD = Number(data.avgMaxDrawdown) || 0;
   const ddRatio = Math.max(0, avgDD / (startingBankroll || 1));
   const median = Number(data.median) || startingBankroll;
   const medianRatio = median / (startingBankroll || 1);
   const p10 = Number(data.p10 != null ? data.p10 : 0);
   const p10Ratio = p10 / (startingBankroll || 1);
-  const avgSpins = Number(data.avgSpins) || maxSpins;
+  const avgSpins = Number(data.avgSpins ?? maxSpins);
   const spinRatio = Math.min(1, Math.max(0, avgSpins / (maxSpins || 1)));
   const tpRate = (Number(data.tookProfit) || 0) / data.total;
   const completedRate = (Number(data.completedFull) || 0) / data.total;
@@ -540,12 +555,14 @@ export function computeStrategyScore(data, startingBankroll = 1000, maxSpins = 1
 }
 
 export function buildEngineConfig(recordedSpins, extra) {
+  validatePhaseRules(recordedSpins);
   return {
     ...extra,
     spins: recordedSpins.map((s, sIdx) => ({
+      ...(s.phaseRules ? { phaseRules: structuredClone(s.phaseRules) } : {}),
       bets: s.bets.map((b, bIdx) => ({
         slotId: `${sIdx}-${bIdx}`, uid: b.uid, betType: b.betType, straightNumber: b.straightNumber, numbers: b.numbers,
-        baseAmount: Number(b.amount), onWin: b.onWin || DEFAULT_ADJ, onLoss: b.onLoss || DEFAULT_ADJ,
+        baseAmount: Number(b.amount), phaseGroup: b.phaseGroup, onWin: b.onWin || DEFAULT_ADJ, onLoss: b.onLoss || DEFAULT_ADJ,
         linkedRules: (b.linkedRules || []).map(r => ({ ...r })),
       })),
     })),
@@ -1623,9 +1640,11 @@ export function generateAlgorithmicStrategy(archetype = "random", riskProfile = 
 }
 
 export function instantiateStrategy(strategy, nextId) {
+  validatePhaseRules(strategy.recordedSpins);
   const uidMap = {};
   const newSpins = strategy.recordedSpins.map(sp => ({
     id: nextId(),
+    ...(sp.phaseRules ? { phaseRules: structuredClone(sp.phaseRules) } : {}),
     bets: sp.bets.map(b => {
       const newUid = nextId();
       uidMap[b.uid] = newUid;
@@ -1828,6 +1847,10 @@ export const HISTORICAL_SPIN_ARCHIVES = [
 
 // ---------- Historical Sequence Simulation Engine ----------
 export function runEngineWithSequence(config, spinSequence, verbose = true) {
+  if (config.spins?.some(s => s.phaseRules != null)) {
+    const result = runEngine({ ...config, maxSpins: config.maxSpins ?? spinSequence.length }, verbose, spinSequence);
+    return { ...result, roiPct: (result.finalBankroll / config.startingBankroll - 1) * 100 };
+  }
   const recordedSpins = config.spins;
   if (!recordedSpins || recordedSpins.length === 0) {
     return { history: [config.startingBankroll], finalBankroll: config.startingBankroll, stoppedReason: "noSpins", spinsPlayed: 0, log: [], maxDrawdown: 0, roiPct: 0 };
